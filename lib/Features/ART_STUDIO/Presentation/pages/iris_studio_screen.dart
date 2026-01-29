@@ -1,17 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_gap/flutter_gap.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-// ✅ ONE PACKAGE FOR ALL PLATFORMS
-import 'package:flutter_inappwebview/flutter_inappwebview.dart'; 
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import 'package:iris_designer/Core/Config/Theme.dart';
+import 'package:iris_designer/Core/Services/hive_service.dart';
 import 'package:iris_designer/Core/Shared/Widgets/global_custom_navbar.dart';
-import 'package:iris_designer/Core/Shared/Widgets/global_submit_button_widget.dart';
 import 'package:iris_designer/Core/Utils/toast_service.dart';
 import 'package:iris_designer/Features/ART_STUDIO/Presentation/views/case1_view.dart';
 import 'package:iris_designer/Features/ART_STUDIO/Presentation/views/case2_view.dart';
@@ -19,9 +23,8 @@ import 'package:iris_designer/Features/ART_STUDIO/Presentation/views/case3_view.
 import 'package:iris_designer/Features/ART_STUDIO/Presentation/views/case4_view.dart';
 import 'package:iris_designer/Features/ART_STUDIO/Presentation/views/case5_view.dart';
 import 'package:iris_designer/Features/ART_STUDIO/Presentation/views/case6_view.dart';
+import 'package:iris_designer/Features/ART_STUDIO/Presentation/widgets/iris_placeholder.dart';
 import 'package:iris_designer/Features/ONBOARDING/Domain/entities/client_session.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 class ArtStudioScreen extends StatefulWidget {
   final ClientSession session;
@@ -172,7 +175,70 @@ class StudioEditorTab extends StatefulWidget {
 class _StudioEditorTabState extends State<StudioEditorTab> {
   String selectedEffect = 'Pure';
   String? selectedSize;
-  
+  /// Images currently on the canvas. Empty by default; user adds via drag-and-drop.
+  List<String> _canvasImagePaths = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreStudioState();
+  }
+
+  @override
+  void didUpdateWidget(covariant StudioEditorTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.irisImages != widget.irisImages) {
+      final available = widget.irisImages.toSet();
+      final kept = _canvasImagePaths.where((p) => available.contains(p)).toList();
+      if (kept.length != _canvasImagePaths.length) {
+        setState(() => _canvasImagePaths = kept);
+        _persistStudioState();
+      }
+    }
+  }
+
+  void _restoreStudioState() {
+    final stored = HiveService.getStudioState(widget.session.id);
+    if (stored.isEmpty) return;
+    final available = widget.irisImages.toSet();
+    setState(() {
+      final e = stored['effect']?.toString();
+      if (e != null && e.isNotEmpty) selectedEffect = e;
+      final s = stored['size']?.toString();
+      if (s != null && s.isNotEmpty) selectedSize = s;
+      final paths = stored['canvasImagePaths'];
+      if (paths is List) {
+        _canvasImagePaths = paths
+            .map((e) => e?.toString() ?? '')
+            .where((p) => p.isNotEmpty && available.contains(p))
+            .toList();
+      }
+    });
+  }
+
+  void _persistStudioState() {
+    HiveService.saveStudioState(
+      widget.session.id,
+      effect: selectedEffect,
+      size: selectedSize,
+      canvasImagePaths: _canvasImagePaths,
+    );
+  }
+
+  /// Parse "60x60" -> (60,60), "20x40" -> (20,40), "40" (round) -> (40,40). Used for canvas aspect ratio.
+  (double, double)? _parseLayoutSize(String? s) {
+    if (s == null || s.isEmpty) return null;
+    final parts = s.split('x');
+    if (parts.length == 2) {
+      final w = double.tryParse(parts[0].trim());
+      final h = double.tryParse(parts[1].trim());
+      if (w != null && h != null && w > 0 && h > 0) return (w, h);
+    }
+    final single = double.tryParse(s.trim());
+    if (single != null && single > 0) return (single, single);
+    return null;
+  }
+
   final List<Map<String, dynamic>> soloEffects = [
     {'name': 'Pure', 'color': Colors.blue}, {'name': 'Halo', 'color': Colors.amber},
     {'name': 'Dust', 'color': Colors.grey}, {'name': 'Sun', 'color': Colors.orange},
@@ -193,37 +259,6 @@ class _StudioEditorTabState extends State<StudioEditorTab> {
   final List<String> sizesSquare = ['20x20', '30x30', '40x40', '50x50', '60x60', '70x70', '80x80', '90x90', '100x100'];
   final List<String> sizesRound = ['40', '50', '60', '80', '100'];
   final List<String> sizesRect = ['40x60', '50x80', '60x90', '80x120', '100x150'];
-
-  String _determineAlignment(String size) {
-    if (sizesSquare.contains(size)) return 'Square';
-    if (sizesRow.contains(size)) return 'Row';
-    if (sizesCol.contains(size)) return 'Column';
-    if (sizesRound.contains(size)) return 'Round';
-    if (sizesRect.contains(size)) return 'Rectangle';
-    return 'Square'; 
-  }
-
-  void _handleShowPressed() async {
-    List<String> base64Images = [];
-    for (String path in widget.irisImages) {
-      File file = File(path);
-      if (await file.exists()) {
-        List<int> bytes = await file.readAsBytes();
-        base64Images.add(base64Encode(bytes));
-      }
-    }
-
-    String safeEffect = selectedEffect.replaceAll(" ", "");
-    String safeSize = selectedSize!;
-    String alignment = _determineAlignment(safeSize);
-    String filename = "${safeEffect}_${safeSize}_$alignment".toLowerCase();
-
-    widget.onGenerateRequest({
-      "images": base64Images,
-      "templateName": filename,
-      "effect": selectedEffect,
-    });
-  }
 
   List<DropdownMenuItem<String>> _buildGroupedItems() {
     List<DropdownMenuItem<String>> items = [];
@@ -269,51 +304,62 @@ class _StudioEditorTabState extends State<StudioEditorTab> {
     return items;
   }
 
+  static const double _thumbSize = 100;
+  static const double _maxCanvas = 480;
+
   @override
   Widget build(BuildContext context) {
-    final bool isTwoIrises = widget.irisImages.length == 2;
+    final bool isTwoIrises = _canvasImagePaths.length >= 2;
 
     return Row(
       children: [
+        // Column 1: SOLO EFFECTS only
         Container(
-          width: 220,
+          width: 200,
           decoration: const BoxDecoration(border: Border(right: BorderSide(color: Colors.white10))),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              
               Text(
                 "SOLO EFFECTS",
                 style: GoogleFonts.poppins(
                   color: Colors.white54,
-                  fontSize: 15,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: 1.5,
+                  letterSpacing: 1.2,
                 ),
               ),
-              const Gap(12),
+              const Gap(8),
               Expanded(
                 child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
                   itemCount: soloEffects.length,
-                  separatorBuilder: (_, __) => const Gap(16),
+                  separatorBuilder: (_, __) => const Gap(12),
                   itemBuilder: (context, index) {
                     final effect = soloEffects[index];
                     final bool isSelected = selectedEffect == effect['name'];
                     return GestureDetector(
-                      onTap: () => setState(() => selectedEffect = effect['name']),
+                      onTap: () {
+                        setState(() => selectedEffect = effect['name']);
+                        _persistStudioState();
+                      },
                       child: Column(
                         children: [
                           Container(
-                            width: 200, height: 200,
+                            width: 168,
+                            height: 168,
                             decoration: BoxDecoration(
-                              color: effect['color'].withOpacity(0.2),
+                              color: (effect['color'] as Color).withOpacity(0.2),
                               borderRadius: BorderRadius.circular(8),
                               border: isSelected ? Border.all(color: Colors.blueAccent, width: 2) : null,
                             ),
-                            child: Icon(Icons.blur_on, color: effect['color'], size: 40),
+                            child: Icon(Icons.blur_on, color: effect['color'], size: 36),
                           ),
-                          const Gap(8),
-                          Text(effect['name'].toUpperCase(), style: GoogleFonts.poppins(color: isSelected ? Colors.blueAccent : Colors.grey)),
+                          const Gap(6),
+                          Text(
+                            effect['name'].toUpperCase(),
+                            style: GoogleFonts.poppins(color: isSelected ? Colors.blueAccent : Colors.grey, fontSize: 12),
+                          ),
                         ],
                       ),
                     );
@@ -323,92 +369,305 @@ class _StudioEditorTabState extends State<StudioEditorTab> {
             ],
           ),
         ),
-        
+        // Column 2: IMAGES (right of SOLO EFFECTS), fully visible
+        Container(
+          width: 200,
+          decoration: const BoxDecoration(border: Border(right: BorderSide(color: Colors.white10))),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                "IMAGES",
+                style: GoogleFonts.poppins(
+                  color: Colors.white54,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const Gap(8),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  itemCount: widget.irisImages.length,
+                  separatorBuilder: (_, __) => const Gap(12),
+                  itemBuilder: (context, index) {
+                    final path = widget.irisImages[index];
+                    return _buildDraggableThumb(path);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: Stack(
             children: [
-              Padding(padding: const EdgeInsets.all(40), child: Center(child: _buildCorrectLayoutView())),
-              
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildCanvas(),
+                        const Gap(16),
+                        Text(
+                          "SELECTED EFFECT: ${selectedEffect.toUpperCase()}",
+                          style: GoogleFonts.poppins(
+                            color: Colors.white70,
+                            fontSize: 14,
+                            letterSpacing: 2.0,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (isTwoIrises) ...[
+                          const Gap(16),
+                          Text(
+                            "DUO EFFECTS",
+                            style: GoogleFonts.poppins(
+                              color: Colors.white54,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const Gap(12),
+                          SizedBox(
+                            height: 200,
+                            child: Center(
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                shrinkWrap: true,
+                                itemCount: duoEffects.length,
+                                separatorBuilder: (_, __) => const Gap(16),
+                                itemBuilder: (context, index) {
+                                  final item = duoEffects[index];
+                                  final bool isSelected = item['name'] == selectedEffect;
+                                  return GestureDetector(
+                                    onTap: () {
+                                      setState(() => selectedEffect = item['name']);
+                                      _persistStudioState();
+                                    },
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 160,
+                                          height: 160,
+                                          decoration: BoxDecoration(
+                                            color: (item['color'] as Color).withOpacity(0.2),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: isSelected
+                                                ? Border.all(color: Colors.blueAccent, width: 2)
+                                                : Border.all(color: Colors.transparent),
+                                          ),
+                                          child: Center(
+                                            child: Icon(Icons.blur_on, color: item['color'], size: 36),
+                                          ),
+                                        ),
+                                        const Gap(8),
+                                        Text(
+                                          item['name'].toUpperCase(),
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 11,
+                                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w400,
+                                            color: isSelected ? Colors.blueAccent : Colors.grey,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               Positioned(
-                top: isTwoIrises ? 32 : null,
-                bottom: isTwoIrises ? null : 32,
-                right: 32,
+                top: 16,
+                right: 24,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Container(
-                      height: 60, width: 220, 
+                      height: 56,
+                      width: 220,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white12)),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.white12),
+                      ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
-                          value: selectedSize, 
-                          hint: Text("Layout & Size", style: GoogleFonts.poppins(color: Colors.grey, fontSize: 15)), 
-                          
+                          value: selectedSize,
+                          hint: Text("Layout & Size", style: GoogleFonts.poppins(color: Colors.grey, fontSize: 14)),
                           dropdownColor: const Color(0xFF1E293B),
                           icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white70),
                           isExpanded: true,
                           items: _buildGroupedItems(),
-                          onChanged: (val) => setState(() => selectedSize = val),
-                        ),
-                      ),
-                    ),
-                    const Gap(12),
-                    
-                    Opacity(
-                      opacity: selectedSize != null ? 1.0 : 0.5,
-                      child: SizedBox(
-                        width: 220,
-                        child: GlobalSubmitButtonWidget(
-                          onPressed: selectedSize != null
-                              ? _handleShowPressed
-                              : () {}, 
-                          title: 'Show',
-                          icon: 'assets/Icons/photo.svg',
-                          svgColor: Colors.white,
+                          onChanged: (val) {
+                            if (val != null && !val.startsWith('HEADER_')) {
+                              setState(() => selectedSize = val);
+                              _persistStudioState();
+                            }
+                          },
                         ),
                       ),
                     ),
                   ],
                 ),
-              )
+              ),
             ],
           ),
-        )
+        ),
       ],
     );
   }
 
-  Widget _buildCorrectLayoutView() {
-    switch (widget.irisImages.length) {
-      case 1: return Case1View(effect: selectedEffect, images: widget.irisImages);
-      case 2: return Case2View(
-        effect: selectedEffect, 
-        images: widget.irisImages, 
-        duoEffects: duoEffects, 
-        onEffectSelected: (v) => setState(() => selectedEffect = v)
-      );
-      default: return const Text("Select Layout", style: TextStyle(color: Colors.white));
+  Widget _buildDraggableThumb(String path) {
+    return Draggable<String>(
+      data: path,
+      feedback: Material(
+        elevation: 8,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: _thumbSize,
+          height: _thumbSize,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.file(File(path), fit: BoxFit.contain),
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(
+        opacity: 0.4,
+        child: _thumbBox(path),
+      ),
+      child: _thumbBox(path),
+    );
+  }
+
+  Widget _thumbBox(String path) {
+    return Container(
+      width: double.infinity,
+      height: _thumbSize,
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.file(
+          File(path),
+          fit: BoxFit.contain,
+          width: _thumbSize,
+          height: _thumbSize,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCanvas() {
+    final parsed = _parseLayoutSize(selectedSize);
+    final aspect = parsed != null ? parsed.$1 / parsed.$2 : 1.0;
+    double w = _maxCanvas;
+    double h = w / aspect;
+    if (h > _maxCanvas) {
+      h = _maxCanvas;
+      w = h * aspect;
     }
+
+    return DragTarget<String>(
+      onAcceptWithDetails: (d) {
+        setState(() {
+          if (_canvasImagePaths.length < 2) {
+            _canvasImagePaths = List<String>.from(_canvasImagePaths)..add(d.data);
+          } else {
+            _canvasImagePaths = [_canvasImagePaths[0], d.data];
+          }
+        });
+        _persistStudioState();
+      },
+      builder: (context, candidateData, rejectedData) {
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: w,
+          height: h,
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: candidateData.isNotEmpty ? Colors.blueAccent : Colors.white12,
+              width: candidateData.isNotEmpty ? 2 : 1,
+            ),
+          ),
+          child: _buildCanvasContent(w, h),
+        );
+      },
+    );
+  }
+
+  Widget _buildCanvasContent(double w, double h) {
+    if (_canvasImagePaths.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.add_photo_alternate, color: Colors.white24, size: 48),
+            const Gap(8),
+            Text(
+              "Drag images here",
+              style: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
+            ),
+          ],
+        ),
+      );
+    }
+    final isDuo = _canvasImagePaths.length >= 2;
+    if (!isDuo) {
+      return Center(
+        child: IrisPlaceholder(
+          size: (w * 0.45).clamp(80.0, 220.0),
+          imagePath: _canvasImagePaths.first,
+        ),
+      );
+    }
+    final slotSize = (w * 0.42).clamp(60.0, 180.0);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned(
+          top: 12,
+          right: 12,
+          width: slotSize,
+          height: slotSize,
+          child: IrisPlaceholder(size: slotSize, imagePath: _canvasImagePaths[0]),
+        ),
+        Positioned(
+          bottom: 12,
+          left: 12,
+          width: slotSize,
+          height: slotSize,
+          child: IrisPlaceholder(size: slotSize, imagePath: _canvasImagePaths[1]),
+        ),
+      ],
+    );
   }
 }
 
 
 // ============================================================================
-// TAB 2: PREVIEW (Unchanged)
+// TAB 2: PREVIEW & PRINT — Final images only, Save / Print
 // ============================================================================
-// import 'dart:io';
-// import 'dart:ui';
 
-// import 'package:flutter/foundation.dart';
-// import 'package:flutter/material.dart';
-// import 'package:flutter/widgets.dart';
-// import 'package:flutter_gap/flutter_gap.dart';
-// import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-// import 'package:google_fonts/google_fonts.dart';
-// import 'package:url_launcher/url_launcher.dart';
-
-class PhotopeaPreviewTab extends StatefulWidget {
+class PhotopeaPreviewTab extends StatelessWidget {
   final Map<String, dynamic> config;
   final VoidCallback onReset;
 
@@ -418,115 +677,181 @@ class PhotopeaPreviewTab extends StatefulWidget {
     required this.onReset,
   });
 
-  @override
-  State<PhotopeaPreviewTab> createState() => _PhotopeaPreviewTabState();
-}
-
-class _PhotopeaPreviewTabState extends State<PhotopeaPreviewTab> {
-  InAppWebViewController? webViewController;
-  bool isProcessing = true;
-  
-  String _buildPhotopeaUrl() {
-    Map<String, dynamic> photopeaData = {
-      "files": widget.config['images'].map((b64) => "data:image/png;base64,$b64").toList(),
-      "environment": {"vmode": 2, "intro": false, "theme": 2, "bg": "0F1116", "customMenu": []},
-      "script": "app.echoToOE('Init');"
-    };
-    return "https://www.photopea.com#${jsonEncode(photopeaData)}";
+  List<Uint8List> _decodeImages() {
+    final raw = config['images'];
+    if (raw == null || raw is! List) return [];
+    final out = <Uint8List>[];
+    for (final e in raw) {
+      final b64 = e?.toString();
+      if (b64 == null || b64.isEmpty) continue;
+      try {
+        out.add(base64Decode(b64));
+      } catch (_) {}
+    }
+    return out;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsWeb && Platform.isLinux) return _buildLinuxFallback();
-    return Stack(
-      children: [
-        InAppWebView(
-          initialSettings: InAppWebViewSettings(isInspectable: kDebugMode, transparentBackground: true),
-          onWebViewCreated: (controller) async {
-            webViewController = controller;
-            controller.addJavaScriptHandler(handlerName: 'ProcessingComplete', callback: (args) {
-              if (mounted) { setState(() => isProcessing = false); _showCompletionDialog(); }
-            });
-            await controller.loadUrl(urlRequest: URLRequest(url: WebUri(_buildPhotopeaUrl())));
-            Future.delayed(const Duration(seconds: 8), () { if (mounted && isProcessing) setState(() => isProcessing = false); });
-          },
-        ),
-        if (isProcessing) _buildLoadingOverlay(),
-      ],
-    );
-  }
-
-  Widget _buildLinuxFallback() {
-    return Center(
-      child: Container(
-        width: 400, padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white10)),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.web_asset_off, size: 50, color: Colors.orangeAccent),
-            const Gap(20),
-            Text("External Editor Required", style: GoogleFonts.poppins(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
-            const Gap(12),
-            Text("Embedded design tools are currently limited on Linux. Please open the studio in your browser.", textAlign: TextAlign.center, style: GoogleFonts.poppins(color: Colors.white70, fontSize: 13)),
-            const Gap(30),
-            SizedBox(
-              width: double.infinity, height: 50,
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.open_in_browser), label: const Text("Open in Browser"),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.blueAccent, foregroundColor: Colors.white),
-                onPressed: () async {
-                  final Uri url = Uri.parse(_buildPhotopeaUrl());
-                  if (await canLaunchUrl(url)) await launchUrl(url, mode: LaunchMode.externalApplication);
-                },
-              ),
-            ),
-            const Gap(16),
-            TextButton(onPressed: widget.onReset, child: const Text("Back to Settings", style: TextStyle(color: Colors.grey))),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLoadingOverlay() {
+    final images = _decodeImages();
     return Container(
-      color: Colors.black87,
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.all(40),
-          decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.blueAccent.withOpacity(0.3))),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [const CircularProgressIndicator(color: Colors.blueAccent), const Gap(24), Text("Designing Art...", style: GoogleFonts.poppins(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold))]),
-        ),
-      ),
-    );
-  }
-
-  void _showCompletionDialog() {
-    showDialog(
-      context: context, barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xFF1E293B), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: 450, padding: const EdgeInsets.all(30),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      color: const Color(0xFF0F1116),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Center(
+              child: images.isEmpty
+                  ? Text(
+                      'No images to display.',
+                      style: GoogleFonts.poppins(color: Colors.white54, fontSize: 16),
+                    )
+                  : images.length == 1
+                      ? _buildSingleImage(images.single)
+                      : _buildImageGrid(images),
+            ),
+          ),
+          const Gap(24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 60), const Gap(20),
-              Text("Masterpiece Ready", style: GoogleFonts.poppins(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-              const Gap(10), Text("The iris replacement is complete. You can now tweak the design or export it for printing.", textAlign: TextAlign.center, style: GoogleFonts.poppins(color: Colors.white70, fontSize: 14)),
-              const Gap(30),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  OutlinedButton(onPressed: () => Navigator.pop(ctx), style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white30)), child: const Text("Edit Manually")),
-                  const Gap(16),
-                  ElevatedButton(onPressed: () { webViewController?.evaluateJavascript(source: "app.activeDocument.saveToOE('png');"); Navigator.pop(ctx); }, style: ElevatedButton.styleFrom(backgroundColor: Colors.blueAccent, foregroundColor: Colors.white), child: const Text("Download / Print")),
-                ],
-              )
+              _SavePrintButton(
+                icon: Icons.save_alt,
+                label: 'Save',
+                onPressed: () => _handleSave(context, images),
+              ),
+              const Gap(16),
+              _SavePrintButton(
+                icon: Icons.print,
+                label: 'Print',
+                onPressed: () => _handlePrint(context, images),
+              ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSingleImage(Uint8List bytes) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 560, maxHeight: 560),
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.memory(
+          bytes,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white24, size: 64),
         ),
+      ),
+    );
+  }
+
+  Widget _buildImageGrid(List<Uint8List> images) {
+    return GridView.builder(
+      shrinkWrap: true,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 16,
+        childAspectRatio: 1,
+      ),
+      itemCount: images.length,
+      itemBuilder: (context, i) {
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.memory(
+              images[i],
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white24, size: 48),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleSave(BuildContext context, List<Uint8List> images) async {
+    if (images.isEmpty) {
+      ToastService.showError(context, title: 'No images', message: 'Nothing to save.');
+      return;
+    }
+    try {
+      final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: 'Choose folder to save images');
+      if (dir == null || !context.mounted) return;
+      for (int i = 0; i < images.length; i++) {
+        final name = images.length == 1 ? 'iris_export.png' : 'iris_export_${i + 1}.png';
+        final file = File('$dir/$name');
+        await file.writeAsBytes(images[i]);
+      }
+      if (!context.mounted) return;
+      ToastService.showSuccess(
+        context,
+        title: 'Saved',
+        message: images.length == 1 ? 'Image saved.' : '${images.length} images saved.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ToastService.showError(context, title: 'Save failed', message: e.toString());
+    }
+  }
+
+  Future<void> _handlePrint(BuildContext context, List<Uint8List> images) async {
+    if (images.isEmpty) {
+      ToastService.showError(context, title: 'No images', message: 'Nothing to print.');
+      return;
+    }
+    try {
+      final pdf = pw.Document();
+      for (final bytes in images) {
+        final img = pw.MemoryImage(bytes);
+        pdf.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            build: (pw.Context ctx) => pw.Center(child: pw.Image(img, fit: pw.BoxFit.contain)),
+          ),
+        );
+      }
+      await Printing.layoutPdf(onLayout: (_) => pdf.save());
+    } catch (e) {
+      if (!context.mounted) return;
+      ToastService.showError(context, title: 'Print failed', message: e.toString());
+    }
+  }
+}
+
+class _SavePrintButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  const _SavePrintButton({required this.icon, required this.label, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 20, color: AppColors.primaryBlue),
+      label: Text(
+        label,
+        style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
+      ),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+        side: const BorderSide(color: AppColors.primaryBlue),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }

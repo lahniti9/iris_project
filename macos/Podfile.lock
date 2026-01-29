@@ -1,0 +1,102 @@
+PODS:
+  - DartCvMacOS (4.12.0.2):
+    - DartCvMacOS/calib3d (= 4.12.0.2)
+    - DartCvMacOS/contrib (= 4.12.0.2)
+    - DartCvMacOS/core (= 4.12.0.2)
+    - DartCvMacOS/features2d (= 4.12.0.2)
+    - DartCvMacOS/imgproc (= 4.12.0.2)
+    - DartCvMacOS/objdetect (= 4.12.0.2)
+    - DartCvMacOS/photo (= 4.12.0.2)
+    - DartCvMacOS/stitching (= 4.12.0.2)
+    - DartCvMacOS/video (= 4.12.0.2)
+  - DartCvMacOS/calib3d (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/contrib (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/core (4.12.0.2)
+  - DartCvMacOS/dnn (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/features2d (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/imgproc (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/objdetect (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/photo (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/stitching (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/video (4.12.0.2):
+    - DartCvMacOS/core
+  - DartCvMacOS/videoio (4.12.0.2):
+    - DartCvMacOS/core
+  - desktop_drop (0.0.1):
+    - FlutterMacOS
+  - file_picker (0.0.1):
+    - FlutterMacOS
+  - flutter_inappwebview_macos (0.0.1):
+    - FlutterMacOS
+    - OrderedSet (~> 6.0.3)
+  - FlutterMacOS (1.0.0)
+  - opencv_dart (0.0.1):
+    - DartCvMacOS (= 4.12.0.2)
+    - DartCvMacOS/dnn (= 4.12.0.2)
+    - DartCvMacOS/videoio (= 4.12.0.2)
+    - FlutterMacOS
+  - OrderedSet (6.0.3)
+  - path_provider_foundation (0.0.1):
+    - Flutter
+    - FlutterMacOS
+  - printing (1.0.0):
+    - FlutterMacOS
+  - url_launcher_macos (0.0.1):
+    - FlutterMacOS
+
+DEPENDENCIES:
+  - desktop_drop (from `Flutter/ephemeral/.symlinks/plugins/desktop_drop/macos`)
+  - file_picker (from `Flutter/ephemeral/.symlinks/plugins/file_picker/macos`)
+  - flutter_inappwebview_macos (from `Flutter/ephemeral/.symlinks/plugins/flutter_inappwebview_macos/macos`)
+  - FlutterMacOS (from `Flutter/ephemeral`)
+  - opencv_dart (from `Flutter/ephemeral/.symlinks/plugins/opencv_dart/macos`)
+  - path_provider_foundation (from `Flutter/ephemeral/.symlinks/plugins/path_provider_foundation/darwin`)
+  - printing (from `Flutter/ephemeral/.symlinks/plugins/printing/macos`)
+  - url_launcher_macos (from `Flutter/ephemeral/.symlinks/plugins/url_launcher_macos/macos`)
+
+SPEC REPOS:
+  trunk:
+    - DartCvMacOS
+    - OrderedSet
+
+EXTERNAL SOURCES:
+  desktop_drop:
+    :path: Flutter/ephemeral/.symlinks/plugins/desktop_drop/macos
+  file_picker:
+    :path: Flutter/ephemeral/.symlinks/plugins/file_picker/macos
+  flutter_inappwebview_macos:
+    :path: Flutter/ephemeral/.symlinks/plugins/flutter_inappwebview_macos/macos
+  FlutterMacOS:
+    :path: Flutter/ephemeral
+  opencv_dart:
+    :path: Flutter/ephemeral/.symlinks/plugins/opencv_dart/macos
+  path_provider_foundation:
+    :path: Flutter/ephemeral/.symlinks/plugins/path_provider_foundation/darwin
+  printing:
+    :path: Flutter/ephemeral/.symlinks/plugins/printing/macos
+  url_launcher_macos:
+    :path: Flutter/ephemeral/.symlinks/plugins/url_launcher_macos/macos
+
+SPEC CHECKSUMS:
+  DartCvMacOS: 10e8f6cd2d6e968a967cec0b5d67682a00f28c9e
+  desktop_drop: 10a3e6a7fa9dbe350541f2574092fecfa345a07b
+  file_picker: 7584aae6fa07a041af2b36a2655122d42f578c1a
+  flutter_inappwebview_macos: c2d68649f9f8f1831bfcd98d73fd6256366d9d1d
+  FlutterMacOS: d0db08ddef1a9af05a5ec4b724367152bb0500b1
+  opencv_dart: 8a5da02f57a563fc9d3cc2513a1cf02325ce18f7
+  OrderedSet: e539b66b644ff081c73a262d24ad552a69be3a94
+  path_provider_foundation: bb55f6dbba17d0dccd6737fe6f7f34fbd0376880
+  printing: c4cf83c78fd684f9bc318e6aadc18972aa48f617
+  url_launcher_macos: f87a979182d112f911de6820aefddaf56ee9fbfd
+
+PODFILE CHECKSUM: 54d867c82ac51cbd61b565781b9fada492027009
+
+COCOAPODS: 1.16.2

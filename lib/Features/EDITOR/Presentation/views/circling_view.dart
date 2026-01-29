@@ -1,13 +1,11 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter_gap/flutter_gap.dart';
 import 'package:iris_designer/Features/EDITOR/Domain/entities/iris_image.dart';
 
 class CirclingView extends StatefulWidget {
   final IrisImage activeImage;
   final double outerRadius;
-  final double innerRadius;
   final double ovalRatio;
   final Offset centerOffset;
   final Function(Offset delta) onPanUpdate;
@@ -17,7 +15,6 @@ class CirclingView extends StatefulWidget {
     super.key,
     required this.activeImage,
     required this.outerRadius,
-    required this.innerRadius,
     required this.ovalRatio,
     required this.centerOffset,
     required this.onPanUpdate,
@@ -139,36 +136,10 @@ class _CirclingViewState extends State<CirclingView> {
                 child: CustomPaint(
                   painter: IrisSelectionPainter(
                     outerRadiusPercent: widget.outerRadius,
-                    innerRadiusPercent: widget.innerRadius,
                     ovalRatio: widget.ovalRatio,
                     centerOffsetPercent: widget.centerOffset,
                     imageRect: imageRect,
                   ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 20,
-              left: 20,
-              right: 20,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue.withOpacity(0.3)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline, color: Colors.blue),
-                    Gap(12),
-                    Expanded(
-                      child: Text(
-                        "Drag center to move. Drag edge to resize.",
-                        style: TextStyle(color: Colors.blue),
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ),
@@ -181,14 +152,12 @@ class _CirclingViewState extends State<CirclingView> {
 
 class IrisSelectionPainter extends CustomPainter {
   final double outerRadiusPercent;
-  final double innerRadiusPercent;
   final double ovalRatio;
   final Offset centerOffsetPercent;
   final Rect imageRect;
 
   IrisSelectionPainter({
     required this.outerRadiusPercent,
-    required this.innerRadiusPercent,
     required this.ovalRatio,
     required this.centerOffsetPercent,
     required this.imageRect,
@@ -196,37 +165,33 @@ class IrisSelectionPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Offset center = imageRect.center + 
+    final Offset center = imageRect.center +
         Offset(
-          (imageRect.width / 2) * centerOffsetPercent.dx, 
-          (imageRect.height / 2) * centerOffsetPercent.dy
+          (imageRect.width / 2) * centerOffsetPercent.dx,
+          (imageRect.height / 2) * centerOffsetPercent.dy,
         );
 
     final double baseRadius = imageRect.shortestSide / 2;
-    
+
     final double outerWidth = baseRadius * outerRadiusPercent * 2;
     final double outerHeight = outerWidth * ovalRatio;
-    final double innerWidth = baseRadius * innerRadiusPercent * 2;
-    final double innerHeight = innerWidth; 
 
     final Rect outerRect = Rect.fromCenter(center: center, width: outerWidth, height: outerHeight);
-    final Rect innerRect = Rect.fromCenter(center: center, width: innerWidth, height: innerHeight);
 
-    final Paint maskPaint = Paint()..color = Colors.black.withOpacity(0.8)..style = PaintingStyle.fill;
-    Path backgroundPath = Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
-    Path irisPath = Path()
-      ..addOval(outerRect)
-      ..addOval(innerRect)
-      ..fillType = PathFillType.evenOdd;
-    
+    final Paint maskPaint = Paint()
+      ..color = Colors.black.withOpacity(0.8)
+      ..style = PaintingStyle.fill;
+    final Path backgroundPath = Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
+    final Path irisPath = Path()..addOval(outerRect);
+
     canvas.drawPath(Path.combine(PathOperation.difference, backgroundPath, irisPath), maskPaint);
 
-    final Paint borderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2.0;
+    final Paint borderPaint = Paint()
+      ..color = Colors.blueAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
     canvas.drawOval(outerRect, borderPaint);
 
-    final Paint pupilPaint = Paint()..color = Colors.redAccent..style = PaintingStyle.stroke..strokeWidth = 2.0;
-    canvas.drawOval(innerRect, pupilPaint);
-    
     final Paint crossPaint = Paint()..color = Colors.white.withOpacity(0.5)..strokeWidth = 1;
     canvas.drawLine(center - const Offset(10, 0), center + const Offset(10, 0), crossPaint);
     canvas.drawLine(center - const Offset(0, 10), center + const Offset(0, 10), crossPaint);
@@ -235,9 +200,8 @@ class IrisSelectionPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant IrisSelectionPainter oldDelegate) {
     return oldDelegate.outerRadiusPercent != outerRadiusPercent ||
-           oldDelegate.innerRadiusPercent != innerRadiusPercent ||
-           oldDelegate.centerOffsetPercent != centerOffsetPercent ||
-           oldDelegate.ovalRatio != ovalRatio ||
-           oldDelegate.imageRect != imageRect;
+        oldDelegate.centerOffsetPercent != centerOffsetPercent ||
+        oldDelegate.ovalRatio != ovalRatio ||
+        oldDelegate.imageRect != imageRect;
   }
 }

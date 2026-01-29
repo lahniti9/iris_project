@@ -1,14 +1,170 @@
+import 'dart:convert';
+
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:iris_designer/Features/EDITOR/Domain/entities/circling_edit.dart';
 import 'package:iris_designer/Features/ONBOARDING/Domain/entities/client_session.dart';
 
 class HiveService {
   static const String _boxName = 'sessions_box';
+  static const String _circlingEditsBoxName = 'circling_edits';
 
   // 1. Initialize Hive (Call this in main.dart)
   static Future<void> init() async {
     await Hive.initFlutter();
     Hive.registerAdapter(ClientSessionAdapter());
     await Hive.openBox<ClientSession>(_boxName);
+    await Hive.openBox<String>(_circlingEditsBoxName);
+    await Hive.openBox<String>(_finalImagesBoxName);
+    await Hive.openBox<String>(_workspaceImagesBoxName);
+    await Hive.openBox<String>(_generatedEditsBoxName);
+    await Hive.openBox<String>(_nextTabImagesBoxName);
+    await Hive.openBox<String>(_studioStateBoxName);
+  }
+
+  // --- Studio tab state (effect, layout size, canvas images) per session ---
+
+  static const String _studioStateBoxName = 'studio_state';
+
+  static Future<void> saveStudioState(
+    String sessionId, {
+    required String effect,
+    required String? size,
+    required List<String> canvasImagePaths,
+  }) async {
+    final box = Hive.box<String>(_studioStateBoxName);
+    await box.put(
+      sessionId,
+      jsonEncode({
+        'effect': effect,
+        'size': size,
+        'canvasImagePaths': canvasImagePaths,
+      }),
+    );
+  }
+
+  static Map<String, dynamic> getStudioState(String sessionId) {
+    try {
+      final box = Hive.box<String>(_studioStateBoxName);
+      final raw = box.get(sessionId);
+      if (raw == null) return {};
+      final map = jsonDecode(raw) as Map<String, dynamic>?;
+      return map ?? {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  // --- Workspace images (dropped in Final images tab) per session ---
+
+  static Future<void> saveWorkspaceImages(String sessionId, List<String> paths) async {
+    final box = Hive.box<String>(_workspaceImagesBoxName);
+    await box.put(sessionId, jsonEncode(paths));
+  }
+
+  static List<String> getWorkspaceImages(String sessionId) {
+    try {
+      final box = Hive.box<String>(_workspaceImagesBoxName);
+      final raw = box.get(sessionId);
+      if (raw == null) return [];
+      final list = jsonDecode(raw) as List<dynamic>?;
+      return list?.map((e) => e.toString()).toList() ?? [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> clearWorkspaceImages(String sessionId) async {
+    final box = Hive.box<String>(_workspaceImagesBoxName);
+    await box.delete(sessionId);
+  }
+
+  // --- Generated tab per-image edits (persist per session) ---
+
+  static const String _generatedEditsBoxName = 'generated_edits';
+
+  static Future<void> saveGeneratedEdits(String sessionId, Map<String, Map<String, dynamic>> pathToEdits) async {
+    final box = Hive.box<String>(_generatedEditsBoxName);
+    await box.put(sessionId, jsonEncode(pathToEdits));
+  }
+
+  static Map<String, Map<String, dynamic>> getGeneratedEdits(String sessionId) {
+    try {
+      final box = Hive.box<String>(_generatedEditsBoxName);
+      final raw = box.get(sessionId);
+      if (raw == null) return {};
+      final map = jsonDecode(raw) as Map<String, dynamic>?;
+      if (map == null) return {};
+      return map.map((k, v) => MapEntry(k.toString(), (v as Map<String, dynamic>)));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  // --- Next tab images (exported edited images from Generated tab) per session ---
+
+  static const String _nextTabImagesBoxName = 'next_tab_images';
+
+  static Future<void> saveNextTabImages(String sessionId, List<String> paths) async {
+    final box = Hive.box<String>(_nextTabImagesBoxName);
+    await box.put(sessionId, jsonEncode(paths));
+  }
+
+  static List<String> getNextTabImages(String sessionId) {
+    try {
+      final box = Hive.box<String>(_nextTabImagesBoxName);
+      final raw = box.get(sessionId);
+      if (raw == null) return [];
+      final list = jsonDecode(raw) as List<dynamic>?;
+      return list?.map((e) => e.toString()).toList() ?? [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // --- Circling edits (persist selection per image path) ---
+
+  static Future<void> saveCirclingEdit(String imagePath, CirclingEdit edit) async {
+    final box = Hive.box<String>(_circlingEditsBoxName);
+    await box.put(imagePath, jsonEncode(edit.toJson()));
+  }
+
+  static CirclingEdit? getCirclingEdit(String imagePath) {
+    final box = Hive.box<String>(_circlingEditsBoxName);
+    final raw = box.get(imagePath);
+    if (raw == null) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>?;
+      return CirclingEdit.fromJson(map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearCirclingEdit(String imagePath) async {
+    final box = Hive.box<String>(_circlingEditsBoxName);
+    await box.delete(imagePath);
+  }
+
+  // --- Final images (cropped from circling) per session ---
+
+  static const String _finalImagesBoxName = 'final_images';
+  static const String _workspaceImagesBoxName = 'workspace_images';
+
+  static Future<void> saveFinalImages(String sessionId, List<String> paths) async {
+    final box = Hive.box<String>(_finalImagesBoxName);
+    await box.put(sessionId, jsonEncode(paths));
+  }
+
+  static List<String> getFinalImages(String sessionId) {
+    try {
+      final box = Hive.box<String>(_finalImagesBoxName);
+      final raw = box.get(sessionId);
+      if (raw == null) return [];
+      final list = jsonDecode(raw) as List<dynamic>?;
+      return list?.map((e) => e.toString()).toList() ?? [];
+    } catch (_) {
+      return [];
+    }
   }
 
   // 2. Save or Update Session

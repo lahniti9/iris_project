@@ -1,10 +1,9 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_gap/flutter_gap.dart';
-import 'package:google_fonts/google_fonts.dart';
-
 import 'package:google_fonts/google_fonts.dart';
 import 'package:iris_designer/Core/Utils/toast_service.dart';
 import 'package:iris_designer/Features/ONBOARDING/Domain/entities/client_session.dart';
@@ -50,41 +49,55 @@ class _ImagePrepView2State extends State<ImagePrepView2> {
   }
 
   Future<void> _pickImage(BuildContext context) async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png'],
-      allowMultiple: false,
-    );
+    try {
+      FilePickerResult? result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png'],
+        allowMultiple: false,
+      );
 
-    if (result != null && result.files.single.path != null) {
-      final String filePath = result.files.single.path!;
-      final state = context.read<ProjectHubBloc>().state;
+      if (result != null && result.files.single.path != null) {
+        final String filePath = result.files.single.path!;
+        final state = context.read<ProjectHubBloc>().state;
 
-      if (state is ProjectHubLoaded) {
-        if (state.project.imageUrls.length >= 6) {
-          ToastService.showError(
-            context,
-            title: "Limit Reached",
-            message: "Max 6 images allowed.",
-          );
-          return;
+        if (state is ProjectHubLoaded) {
+          if (state.project.imageUrls.length >= 6) {
+            ToastService.showError(
+              context,
+              title: "Limit Reached",
+              message: "Max 6 images allowed.",
+            );
+            return;
+          }
+          if (state.project.imageUrls.contains(filePath)) {
+            ToastService.showError(
+              context,
+              title: "Duplicate",
+              message: "Image already added.",
+            );
+            return;
+          }
         }
-        if (state.project.imageUrls.contains(filePath)) {
-          ToastService.showError(
-            context,
-            title: "Duplicate",
-            message: "Image already added.",
+
+        if (context.mounted) {
+          context.read<ProjectHubBloc>().add(
+            UploadImageTriggered(
+              projectId: widget.session.id,
+              imagePath: filePath,
+            ),
           );
-          return;
         }
       }
-
+    } on PlatformException catch (e) {
       if (context.mounted) {
-        context.read<ProjectHubBloc>().add(
-          UploadImageTriggered(
-            projectId: widget.session.id,
-            imagePath: filePath,
-          ),
+        final isEntitlement = e.code.contains('ENTITLEMENT') ||
+            (e.message?.toLowerCase().contains('entitlement') ?? false);
+        ToastService.showError(
+          context,
+          title: "Could not open file picker",
+          message: isEntitlement
+              ? "File access permission is missing. Quit the app, run: flutter clean && flutter run -d macos, then try again."
+              : (e.message ?? e.code),
         );
       }
     }

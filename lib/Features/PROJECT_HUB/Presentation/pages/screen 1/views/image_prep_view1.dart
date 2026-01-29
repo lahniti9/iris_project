@@ -3,6 +3,7 @@ import 'package:cross_file/cross_file.dart';
 import 'package:dotted_border/dotted_border.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_gap/flutter_gap.dart';
 import 'package:flutter_svg/svg.dart';
@@ -153,22 +154,35 @@ class _ImagePrepViewState extends State<ImagePrepView> {
   }
 
   Future<void> _pickImage(BuildContext context) async {
-    // Basic check before opening picker
     final state = context.read<ProjectHubBloc>().state;
     if (state is ProjectHubLoaded && state.project.imageUrls.length >= 6) {
-       ToastService.showError(context, title: "Limit Reached", message: "Max 6 images allowed.");
-       return;
+      ToastService.showError(context, title: "Limit Reached", message: "Max 6 images allowed.");
+      return;
     }
 
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png'],
-      allowMultiple: true,
-    );
+    try {
+      FilePickerResult? result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png'],
+        allowMultiple: true,
+      );
 
-    if (result != null && context.mounted) {
-      final paths = result.files.map((e) => e.path).whereType<String>().toList();
-      _processFilePaths(context, paths);
+      if (result != null && context.mounted) {
+        final paths = result.files.map((e) => e.path).whereType<String>().toList();
+        _processFilePaths(context, paths);
+      }
+    } on PlatformException catch (e) {
+      if (context.mounted) {
+        final isEntitlement = e.code.contains('ENTITLEMENT') ||
+            (e.message?.toLowerCase().contains('entitlement') ?? false);
+        ToastService.showError(
+          context,
+          title: "Could not open file picker",
+          message: isEntitlement
+              ? "File access permission is missing. Quit the app, run: flutter clean && flutter run -d macos, then try again."
+              : (e.message ?? e.code),
+        );
+      }
     }
   }
 
@@ -406,18 +420,14 @@ class _ImagePrepViewState extends State<ImagePrepView> {
                                             message: "Upload an image first.",
                                           );
                                         }
-                                      : () async {
-                                          final result = await context.pushNamed(
+                                      : () {
+                                          context.goNamed(
                                             'iris-editor',
                                             extra: {
                                               'session': widget.session,
                                               'imageUrls': currentPaths,
                                             },
                                           );
-                                          if (result is Map<String, dynamic> &&
-                                              result.containsKey('returnedImages')) {
-                                            // Handle return logic if needed
-                                          }
                                         },
                                 ),
                               ),

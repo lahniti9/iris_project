@@ -7,6 +7,8 @@ class CustomNavBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onArrowPressed;
   final String helpDialogNum;
   final String? subtitle;
+  /// When set, used as the leading icon instead of the default back arrow (e.g. [Icons.exit_to_app] for "Leave").
+  final IconData? leadingIcon;
 
   const CustomNavBar({
     super.key,
@@ -14,6 +16,7 @@ class CustomNavBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onArrowPressed,
     required this.helpDialogNum,
     this.subtitle,
+    this.leadingIcon,
   });
 
   @override
@@ -22,10 +25,10 @@ class CustomNavBar extends StatelessWidget implements PreferredSizeWidget {
       backgroundColor: const Color(0xFF181E28), // Matches your background
       elevation: 1, // Removes shadow for flat look
       // centerTitle: true, // Centers the image+text row
-      // 1. LEFT SIDE (Leading): Back Arrow
+      // 1. LEFT SIDE (Leading): Back or Leave icon
       leading: IconButton(
-        icon: const Icon(
-          Icons.arrow_back_ios_new,
+        icon: Icon(
+          leadingIcon ?? Icons.arrow_back_ios_new,
           size: 20,
           color: Colors.white,
         ),
